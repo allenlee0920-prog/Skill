@@ -5,7 +5,7 @@ description: 用程式碼製作 10 秒 MG 動態設計短片（SVG/Canvas/WebGL/
 
 # MG 動態設計短片（10 秒，純程式碼）
 
-來源：Vincentwei1021/mg-styles-15（MIT，見 LICENSE）。完整素材（15 片原始碼、103 個樂器取樣、`lib/audio` 配樂工具）在上游 repo，需要時 `git clone --depth 1 https://github.com/Vincentwei1021/mg-styles-15`。
+來源：Vincentwei1021/mg-styles-15（MIT，見 LICENSE）。配樂工具與樂器取樣已收錄於 `lib/audio/`（取樣為 CC0 VCSL，用法見 `lib/audio/README.md`，依賴見 `requirements.txt`）。15 片完整原始碼在上游 repo，需要時 `git clone --depth 1 https://github.com/Vincentwei1021/mg-styles-15`。
 
 ## 流程
 1. **選風格**：看下表，讀 `references/prompts/<檔名>.md`。若是新風格，依 `references/template.md` 寫 Style / Output / Technical route / Creative seed / Signature features。
@@ -13,7 +13,7 @@ description: 用程式碼製作 10 秒 MG 動態設計短片（SVG/Canvas/WebGL/
 3. **製作**：把提示詞「```text」區塊整段當作任務指令執行（導演、動畫、工程、音效一人完成）。要點：
    - 每一格都是時間 `t` 的純函式：頁面提供 `window.renderAt(t)`，種子隨機，不用即時時鐘。
    - 渲染：`node harness/render.mjs <demo目錄>`（需 Node、`puppeteer-core`、Chrome（`MG_CHROME` 指定路徑）、ffmpeg）；`--stills 0.5,2,4.25` 先出關鍵靜幀檢查。
-   - 配樂：Python 合成（numpy、scipy、soundfile、pedalboard、pyloudnorm），與畫面共用同一份 cue sheet；母帶 −14 LUFS、true peak ≤ −1 dBTP。
+   - 配樂：`sys.path.insert(0,'lib/audio'); import mgaudio as mg`，挑 `recipes` 配方、傳入 `drop`/`outro`/`bpm`，用 `m.sfx(...)` 加音效，`m.export()` 輸出；與畫面共用同一份 cue sheet；母帶 −14 LUFS、true peak ≤ −1 dBTP。
    - 素材僅限 CC0 / OFL / 公有領域，來源記在 CREDITS.md。
 4. **規格檢查**：剛好 10.000 s、解析度與 fps、有音訊、響度、無黑幀、無 fallback 字體/豆腐字、無邊緣裁切。
 5. **AI 評審**（可選，建議）：另開子代理或新會話，用 `references/rubric.md` 第一步評審，再用第二步回頭修改一輪。
