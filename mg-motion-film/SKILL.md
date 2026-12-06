@@ -5,7 +5,7 @@ description: 用程式碼製作 10 秒 MG 動態設計短片（SVG/Canvas/WebGL/
 
 # MG 動態設計短片（10 秒，純程式碼）
 
-來源：Vincentwei1021/mg-styles-15（MIT，見 LICENSE）。配樂工具與樂器取樣已收錄於 `lib/audio/`（取樣為 CC0 VCSL，用法見 `lib/audio/README.md`，依賴見 `requirements.txt`）。15 片完整原始碼在上游 repo，需要時 `git clone --depth 1 https://github.com/Vincentwei1021/mg-styles-15`。
+授權：MIT，見 LICENSE。配樂工具與樂器取樣已收錄於 `lib/audio/`（取樣為 CC0 VCSL，用法見 `lib/audio/README.md`，依賴見 `requirements.txt`）。
 
 ## 流程
 1. **選風格**：看下表，讀 `references/prompts/<檔名>.md`。若是新風格，依 `references/template.md` 寫 Style / Output / Technical route / Creative seed / Signature features。
