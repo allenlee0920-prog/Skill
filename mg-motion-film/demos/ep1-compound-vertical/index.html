@@ -1,0 +1,141 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>EP1 複利 · 直式 25s</title>
+<style>html,body{margin:0;background:#2B2BFF;overflow:hidden}canvas{display:block}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// ===== EP1 「25 秒搞懂」: $100 · 7% · 30 年 — 單利 $310 vs 複利 $761. Flat vector, 1080×1920 · 30 fps · 25 s. =====
+// Every frame is a pure function of t. Safe zone (no text): top 250, bottom 400, sides 60.
+const W = 1080, H = 1920, DUR = 25;
+window.DEMO = { width: W, height: H, fps: 30, duration: DUR };
+const UL = '#2B2BFF', CO = '#FF5A4E', SU = '#FFC62B', MI = '#2EE6A8', CR = '#FFF6E9', IK = '#151433', SUD = '#E0A400';
+const CJK = '"WenQuanYi Zen Hei","Noto Sans CJK TC",sans-serif', NUM = '"Inter","DejaVu Sans",sans-serif';
+const Q = { wipe1: 2.2, run0: 3.4, run1: 13.4, hero: 13.7, why: 15.6, more: 19.2, end: 22.8, loop: 24.55 };
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), ramp = (t, a, b) => clamp((t - a) / (b - a)), lerp = (a, b, k) => a + (b - a) * k;
+const E = { outC: x => 1 - Math.pow(1 - x, 3), outQ: x => 1 - Math.pow(1 - x, 4), inOut: x => x < .5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2,
+  back: x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); } };   // back ≈ cubic-bezier(.34,1.56,.64,1)
+const hash = n => { n = Math.sin(n * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const HK = document.createElement('canvas'); HK.width = W; HK.height = H; const hg = HK.getContext('2d');
+let c = g;   // current drawing ctx
+// ---- flat primitives ----
+const fill = col => { c.fillStyle = col; };
+function circ(x, y, r, col) { fill(col); c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill(); }
+function rr(x, y, w, h, r, col) { fill(col); c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+function txt(s, x, y, size, col, al = 'center', font = CJK, a = 1, wt = 'bold') { c.save(); c.globalAlpha *= a; c.fillStyle = col; c.font = `${wt} ${size}px ${font}`; c.textAlign = al; c.textBaseline = 'alphabetic'; c.fillText(s, x, y); c.restore(); }
+const money = v => '$' + Math.round(v).toLocaleString('en-US');
+function pill(s, x, y, size, bg, fg, k = 1) { if (k <= 0) return; c.save(); c.font = `bold ${size}px ${CJK}`; const w = c.measureText(s).width + size * 1.1, h = size * 1.5; c.translate(x, y); c.scale(k, k); rr(-w / 2, -h / 2, w, h, h / 2, bg); txt(s, 0, size * .36, size, fg); c.restore(); }
+// ---- the coin character (hops once a second so the loop phase is exact) ----
+function coin(x, y, R, t, o = {}) {
+  const p = ((t % 1) + 1) % 1, air = 4 * p * (1 - p), lf = Math.max(0, 1 - Math.min(p, 1 - p) / .12);
+  const sy = 1 - .2 * lf + .08 * air, sx = 1 + .15 * lf - .04 * air;
+  const hop = o.still ? 0 : 130 * Math.pow(air, .85) * (o.hop == null ? 1 : o.hop);
+  c.save(); c.translate(x, y - hop + R * (1 - sy)); c.scale(sx, sy);
+  circ(0, 0, R, SU); circ(0, 0, R * .8, SUD); circ(0, 0, R * .74, SU);
+  txt('$', 0, -R * .38, R * .5, SUD, 'center', NUM, 1, '800');
+  const blink = ((t + 1.1) % 2.5) < .12; const ey = -R * .02, ex = R * .27;
+  if (blink) { c.strokeStyle = IK; c.lineWidth = R * .05; c.lineCap = 'round'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(s * ex - R * .09, ey); c.lineTo(s * ex + R * .09, ey); c.stroke(); } }
+  else for (const s of [-1, 1]) { circ(s * ex, ey, R * .09, IK); circ(s * ex + R * .03, ey - R * .03, R * .03, CR); }
+  c.strokeStyle = IK; c.lineWidth = R * .05; c.lineCap = 'round'; c.beginPath();
+  if (o.wow) c.ellipse(0, R * .34, R * .1, R * .13, 0, 0, 7); else c.arc(0, R * .2, R * .2, .15 * Math.PI, .85 * Math.PI);
+  c.stroke(); circ(-R * .5, R * .2, R * .09, CO); circ(R * .5, R * .2, R * .09, CO);
+  c.restore();
+  return { x, y: y - hop, sy };
+}
+const shadow = (x, y, R, t) => { const p = ((t % 1) + 1) % 1, air = 4 * p * (1 - p); c.save(); c.globalAlpha *= .25 - .1 * air; c.fillStyle = IK; c.beginPath(); c.ellipse(x, y + R * .98, R * (1 - .25 * air), R * .16, 0, 0, 7); c.fill(); c.restore(); };
+// ===== scenes =====
+function drawHook(t, tt) {           // t drives motion, tt drives the one-shot text pop (0 for the loop dissolve)
+  fill(UL); c.fillRect(0, 0, W, H);
+  const deco = [[150, 330, 38, CO], [930, 420, 26, MI], [120, 1250, 30, MI], [960, 1180, 44, CO], [880, 300, 18, SU]];
+  deco.forEach(([x, y, r, col], i) => circ(x, y + Math.sin(t * 2 + i * 1.7) * 14, r, col));
+  const s = 1 + .09 * Math.pow(Math.max(0, 1 - tt / .3), 2);
+  c.save(); c.translate(540, 440); c.scale(s, s); txt('$100 放 30 年', 0, 0, 124, CR, 'center', CJK); c.restore();
+  txt('年報酬 7%，會變多少？', 540, 585, 64, SU);
+  pill('單利 vs 複利', 540, 720, 44, MI, IK);
+  shadow(540, 1050, 190, t); coin(540, 1050, 190, t);
+}
+function drawChart(t) {
+  fill(CR); c.fillRect(0, 0, W, H);
+  const a = E.outC(ramp(t, 2.6, 3.2));
+  txt('$100 · 年報酬 7%', 540, 340, 54, IK, 'center', CJK, a);
+  const X = y => 110 + 880 * y / 30, Y = v => 1160 - 600 * v / 800;
+  c.save(); c.globalAlpha *= a; c.strokeStyle = '#EADFCB'; c.lineWidth = 3; for (const v of [200, 400, 600, 800]) { c.beginPath(); c.moveTo(110, Y(v)); c.lineTo(990, Y(v)); c.stroke(); txt('$' + v, 100, Y(v) - 8, 22, '#9C9384', 'right', NUM, 1, '600'); } c.restore();
+  const u = ramp(t, Q.run0, Q.run1), yr = 30 * E.inOut(u);
+  txt('第 ' + Math.floor(yr + 1e-6) + ' 年', 540, 470, 88, IK, 'center', CJK, a);
+  const sv = y => 100 + 7 * y, cp = y => 100 * Math.pow(1.07, y);
+  const line = (f, col) => { c.strokeStyle = col; c.lineWidth = 12; c.lineJoin = 'round'; c.lineCap = 'round'; c.beginPath(); for (let y = 0; y <= yr; y += .25) { const px = X(y), py = Y(f(y)); y === 0 ? c.moveTo(px, py) : c.lineTo(px, py); } c.lineTo(X(yr), Y(f(yr))); c.stroke(); circ(X(yr), Y(f(yr)), 16, col); };
+  c.save(); c.globalAlpha *= a; line(sv, CO); line(cp, UL); c.restore();
+  // gap tags at 10 / 20 / 30
+  [[10, 'a'], [20, 'b'], [30, 'c']].forEach(([y0], i) => { const k = E.back(ramp(yr, y0 - .05, y0 + .6)); if (yr < y0 - .05 || k <= 0) return; const lo = Y(cp(y0)), hi = Y(sv(y0));
+    c.strokeStyle = IK; c.lineWidth = 4; c.setLineDash([8, 8]); c.beginPath(); c.moveTo(X(y0), lo); c.lineTo(X(y0), hi); c.stroke(); c.setLineDash([]);
+    pill('差 ' + money(cp(y0) - sv(y0)), clamp(X(y0) - (y0 === 30 ? 80 : 0), 160, 920), (lo + hi) / 2 + (y0 === 30 ? 0 : -50), 28, SU, IK, k); });
+  // riding coin
+  const ec = coin(clamp(X(yr), 150, 960), Y(cp(yr)) - 58, 40, t * 1.0, { hop: .0, still: true, wow: yr > 29.5 });
+  // cards
+  const k1 = E.back(ramp(t, 3.0, 3.6));
+  [[90, CO, '單利 · 每年只賺 $7', sv(yr), '單利'], [560, UL, '複利 · 利息再生利息', cp(yr), '複利']].forEach(([x, col, lab, v], i) => { c.save(); c.translate(x + 215, 1290); c.scale(k1, k1); rr(-215, -80, 430, 160, 30, col); txt(i ? '複利' : '單利', -150 + 40, -18, 34, CR, 'center', CJK); txt(i ? '利息再生利息' : '每年只賺 $7', 40, -18, 26, CR, 'center', CJK, .85); txt(money(v), 0, 52, 70, CR, 'center', NUM, 1, '800'); c.restore(); });
+}
+function confetti(t, t0, ox, oy, n = 26) { for (let i = 0; i < n; i++) { const a = hash(i) * 6.28, sp = 300 + hash(i + 9) * 520, k = E.outQ(ramp(t, t0, t0 + .9)); if (k <= 0) continue;
+  const x = ox + Math.cos(a) * sp * k, y = oy + Math.sin(a) * sp * k + 220 * k * k; c.save(); c.globalAlpha *= 1 - ramp(t, t0 + .5, t0 + 1.3); circ(x, y, 10 + hash(i + 3) * 14, [CO, MI, SU, CR][i % 4]); c.restore(); } }
+function drawHero(t) {
+  fill(UL); c.fillRect(0, 0, W, H);
+  confetti(t, Q.hero + .1, 540, 700);
+  const k = E.back(ramp(t, Q.hero + .1, Q.hero + .55));
+  txt('複利 30 年後', 540, 520, 56, CR, 'center', CJK, clamp(k * 3));
+  c.save(); c.translate(540, 760); c.scale(Math.max(0, k), Math.max(0, k)); txt('$761', 0, 0, 260, SU, 'center', NUM, 1, '900'); c.restore();
+  const k2 = E.back(ramp(t, Q.hero + .7, Q.hero + 1.15));
+  c.save(); c.translate(540, 930); c.scale(Math.max(0, k2), Math.max(0, k2)); txt('單利只有 $310', 0, 0, 60, CR, 'center', CJK); rr(-190, 22, 380, 8, 4, CO); c.restore();
+  pill('約 2.5 倍', 540, 1085, 70, MI, IK, E.back(ramp(t, Q.hero + 1.1, Q.hero + 1.55)));
+  shadow(540, 1310, 105, t); coin(540, 1310, 105, t, { wow: true });
+}
+function bars(items, base, maxH, maxV, t, t0, headline, sub) {
+  items.forEach((b, i) => { const k = E.back(ramp(t, t0 + i * .45, t0 + i * .45 + .6)); const h = Math.max(0, b.v / maxV * maxH * k);
+    rr(b.x, base - h, 280, h, 18, b.col); txt(b.val, b.x + 140, base - h - 24, 84, IK, 'center', NUM, clamp(k * 2), '800'); txt(b.lab, b.x + 140, base + 60, 32, IK, 'center', CJK, clamp(k * 2)); });
+  c.save(); c.strokeStyle = IK; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(140, base + 4); c.lineTo(940, base + 4); c.stroke(); c.restore();
+}
+function drawWhy(t) {
+  fill(MI); c.fillRect(0, 0, W, H);
+  txt('為什麼差這麼多？', 540, 345, 66, IK, 'center', CJK, E.outC(ramp(t, Q.why + .2, Q.why + .6)));
+  const i30 = 100 * Math.pow(1.07, 29) * .07;
+  bars([{ x: 150, v: 7, col: CO, val: '$7', lab: '第 1 年賺的利息' }, { x: 650, v: i30, col: UL, val: '$' + Math.round(i30), lab: '第 30 年賺的利息' }], 1280, 600, i30, t, Q.why + .5);
+  pill('約 7 倍', 540, 560, 64, SU, IK, E.back(ramp(t, Q.why + 1.7, Q.why + 2.2)));
+}
+function drawMore(t) {
+  fill(CR); c.fillRect(0, 0, W, H);
+  txt('再多放 10 年？', 540, 345, 66, IK, 'center', CJK, E.outC(ramp(t, Q.more + .2, Q.more + .6)));
+  bars([{ x: 150, v: 761, col: SU, val: '$761', lab: '30 年' }, { x: 650, v: 1497, col: UL, val: '$1,497', lab: '40 年' }], 1280, 620, 1497, t, Q.more + .5);
+  pill('近 2 倍', 290, 540, 64, MI, IK, E.back(ramp(t, Q.more + 1.7, Q.more + 2.2)));
+}
+function drawEnd(t) {
+  fill(UL); c.fillRect(0, 0, W, H);
+  const deco = [[150, 330, 38, CO], [930, 420, 26, MI], [120, 1250, 30, MI], [960, 1180, 44, CO], [880, 300, 18, SU]];
+  deco.forEach(([x, y, r, col], i) => circ(x, y + Math.sin(t * 2 + i * 1.7) * 14, r, col));
+  const xo = 1 - E.outC(ramp(t, 24.1, 24.5)), k = E.back(ramp(t, Q.end + .15, Q.end + .6)) * xo, k2 = E.back(ramp(t, Q.end + .35, Q.end + .8)) * xo;
+  c.save(); c.translate(540, 440); c.scale(Math.max(0, k), Math.max(0, k)); txt('時間，才是', 0, 0, 112, CR); c.restore();
+  c.save(); c.translate(540, 585); c.scale(Math.max(0, k2), Math.max(0, k2)); txt('最大的槓桿', 0, 0, 112, SU); c.restore();
+  txt('教育用途，非投資建議', 540, 1496, 24, CR, 'center', CJK, .7 * xo);
+  shadow(540, 1050, 190, t); coin(540, 1050, 190, t);
+}
+// ---- captions (flat pill) ----
+const CAPS = [[2.4, 3.4, '同樣 $100，兩種算法'], [3.4, 7.0, '單利：每年只賺 $7'], [7.0, 10.4, '複利：利息也會再生利息'], [10.4, 13.4, '前 10 年差不多，後面越差越多'],
+  [13.9, 15.5, '30 年後：$761 對 $310'], [15.8, 19.1, '第 1 年賺 $7，第 30 年賺約 $50'], [19.4, 22.7, '再放 10 年，變成 $1,497']];
+const SCN = [{ t0: 0, d: drawHook, dark: 1 }, { t0: Q.wipe1, d: drawChart, ox: 540, oy: 1050 }, { t0: Q.run1 + .0, d: drawHero, dark: 1, ox: 900, oy: 700 }, { t0: Q.why - .3, d: drawWhy, ox: 540, oy: 1310 },
+  { t0: Q.more - .3, d: drawMore, ox: 540, oy: 900 }, { t0: Q.end - .3, d: drawEnd, dark: 1, ox: 540, oy: 1050 }];
+function caption(t, sc) {
+  for (const [a, b, s] of CAPS) if (t >= a && t < b) {
+    const k = E.outQ(ramp(t, a, a + .15)), f = clamp((b - t) * 8) * k; c.font = `bold 40px ${CJK}`; const w = c.measureText(s).width + 56; const dark = sc.dark;
+    c.save(); c.globalAlpha = f; c.translate(540, 1470 + (1 - k) * 12); rr(-w / 2, -40, w, 80, 40, dark ? CR : IK); txt(s, 0, 14, 40, dark ? IK : CR); c.restore(); return; }
+}
+function compose(t) {
+  c = g; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+  let i = 0; for (let k = 0; k < SCN.length; k++) if (t >= SCN[k].t0) i = k;
+  const cur = SCN[i], prev = SCN[i - 1], wk = i ? E.inOut(ramp(t, cur.t0, cur.t0 + .6)) : 1;
+  if (prev && wk < 1) {
+    prev.d(t, t); const R = wk * 2300; g.save(); g.beginPath(); g.arc(cur.ox, cur.oy, R, 0, 7); g.clip(); cur.d(t, t); g.restore();
+  } else cur.d(t, t);
+  const loopK = ramp(t, Q.loop, DUR);
+  if (loopK > 0) { c = hg; hg.setTransform(1, 0, 0, 1, 0, 0); hg.clearRect(0, 0, W, H); hg.globalAlpha = 1; drawHook(t - DUR, 0); c = g; g.globalAlpha = loopK; g.drawImage(HK, 0, 0); g.globalAlpha = 1; }
+  caption(t, (wk < .5 && prev) ? prev : cur);
+}
+window.renderAt = async (t) => { compose(t); };
+(async () => { await document.fonts.load('bold 40px "WenQuanYi Zen Hei"', '同樣兩種算法單複利每年只賺息再生前後越差多為什麼這麼時間才是最大的槓桿教育用途非投資建議第賺約倍放變成'); await document.fonts.load('800 40px Inter', '$0123456789,'); window.__ready = true; })();
+</script></body></html>
