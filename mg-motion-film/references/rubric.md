@@ -26,6 +26,7 @@ Signature features sections>.
    - design_typography: composition, hierarchy, grid, type setting (CJK too), palette, negative space
    - finish_texture: lighting, texture, grain, glow and detail appropriate to the style; no banding, aliasing or artifacts
    - sound_sync: musicality, genre-correctness, sound design, sync to picture, mix and master
+   - growth (publish-bound films only): hook readable at frame 0 and within 2 s; a topic worth searching; burned-in captions inside the safe zone; a visual change every 2–3 s; a loop or rewatch reason at the end
    - technical: spec compliance, fonts loaded, no glitches, clipping or popping
 4. Give 5–10 fixes ordered by impact on the final impression. Each: timecode(s), what is wrong (observable), why it matters,
    and a concrete how-to (technique and numbers: easing curve, frame counts, px, colours, font, layout change). Prefer a few
