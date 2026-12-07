@@ -1,0 +1,365 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>EP3 為什麼會有四季 · 直式 25s</title>
+<style>html,body{margin:0;background:#02090d;overflow:hidden}canvas{display:block}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+// ===== EP3 「25 秒搞懂」: why does Earth have seasons? 1080×1920 · 30 fps · 25 s · every frame = f(t) =====
+// Safe zone (no text): top 250, bottom 400, sides 60.
+const W = 1080, H = 1920, DUR = 25;
+window.DEMO = { width: W, height: H, fps: 30, duration: DUR };
+const CY = '#00E5FF', OR = '#FF6A00', TX = '#BFF6FF', BG = '#02090d';
+const MONO = '"JetBrains Mono","DejaVu Sans Mono",monospace';
+const CJK = '"WenQuanYi Zen Hei","Noto Sans CJK TC",sans-serif';
+const D2R = Math.PI / 180, EPS = 23.44 * D2R, PHI = 25 * D2R;
+// cue sheet (mirrored in audio.py)
+const Q = { glitchA: 2.20, aMove: 2.8, aEnd: 5.2, reject: 5.5, glitchB: 6.4, signal: 6.9, orbitStart: 7.4, orbitEnd: 14.4, acquire: 12.6, lock: 14.6, payoff: 15.6, daylight: 18.6, south: 20.4, end: 21.6, loop: 24.55 };
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ramp = (t, a, b) => clamp((t - a) / (b - a));
+const E = {
+  outQ: x => 1 - Math.pow(1 - x, 4), outC: x => 1 - Math.pow(1 - x, 3), inOut: x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2,
+  outBack: x => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
+};
+const hash = (n) => { n = Math.sin(n * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const FR = t => Math.floor(t * 30 + 1e-6);
+// ---- canvases ----
+const out = document.getElementById('c'), ox = out.getContext('2d');
+const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+const L = mk(), g = L.getContext('2d'), CH = mk(), cx2 = CH.getContext('2d'), GL = mk(), gl2 = GL.getContext('2d');
+let COAST = [];
+
+// ---- text helpers ----
+let GA = 1;
+function T(s, x, y, size, col, al = 'left', font = MONO, wt = '', a = 1) {
+  g.save(); g.globalAlpha = a * GA; g.fillStyle = col; g.font = `${wt} ${size}px ${font}`.trim(); g.textAlign = al; g.textBaseline = 'alphabetic'; g.fillText(s, x, y); g.restore();
+}
+function typed(s, t, t0, cps = 38) { // typewriter, returns visible substring + blinking block
+  const n = Math.floor(Math.max(0, t - t0) * cps); const done = n >= s.length;
+  const cur = (!done || (FR(t) >> 3) % 2 === 0) && t >= t0 ? '█' : '';
+  return s.slice(0, Math.min(n, s.length)) + (t >= t0 ? cur : '');
+}
+function roll(val, t, tSet, dec = 1, w = 0) { // digits flicker 3–5 frames then settle
+  if (t >= tSet) return val.toFixed(dec);
+  if (t < tSet - 0.17) { const r = hash(FR(t) / 3 | 0); return (val * (0.4 + r * 1.2)).toFixed(dec); }
+  return (val * (0.9 + hash(FR(t)) * .2)).toFixed(dec);
+}
+// ---- vector helpers ----
+function seg(pts, pr = 1) { // draw polyline partially (0..1 of its length)
+  if (pr <= 0) return; let tot = 0; for (let i = 1; i < pts.length; i++) tot += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  let lim = tot * pr, acc = 0; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (acc + d > lim) { const k = (lim - acc) / d; g.lineTo(lerp(pts[i - 1][0], pts[i][0], k), lerp(pts[i - 1][1], pts[i][1], k)); break; } g.lineTo(pts[i][0], pts[i][1]); acc += d; }
+  g.stroke();
+}
+function arc(x, y, r, a0, a1, pr = 1) { if (pr <= 0) return; g.beginPath(); g.arc(x, y, r, a0, a0 + (a1 - a0) * pr); g.stroke(); }
+function ticks(x, y, r1, r2, n, rot, pr = 1, big = 5) {
+  g.beginPath(); const m = Math.floor(n * pr);
+  for (let i = 0; i < m; i++) { const a = rot + i / n * Math.PI * 2, rr = (i % big === 0) ? r1 - (r2 - r1) * .8 : r1; g.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); g.lineTo(x + Math.cos(a) * r2, y + Math.sin(a) * r2); } g.stroke();
+}
+function style(col, w = 2, a = 1, dash = null) { g.strokeStyle = col; g.lineWidth = w; g.globalAlpha = a * GA; g.setLineDash(dash || []); g.lineCap = 'butt'; }
+function bracket(x, y, hw, hh, len, col, w = 4, a = 1) { // four corner brackets
+  style(col, w, a); g.beginPath();
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(x + sx * hw, y + sy * (hh - len)); g.lineTo(x + sx * hw, y + sy * hh); g.lineTo(x + sx * (hw - len), y + sy * hh); }
+  g.stroke();
+}
+function chamfer(x, y, w, h, c) { return [[x + c, y], [x + w, y], [x + w, y + h - c], [x + w - c, y + h], [x, y + h], [x, y + c], [x + c, y]]; }
+
+// ---- 3D / orbit math ----
+// world: x right, y = ecliptic north, z toward viewer; camera elevation e above the ecliptic
+let CAM_E = 27 * D2R, ORB_R = 420;
+function camProj(p, e = CAM_E) { return [p[0], p[1] * Math.cos(e) - p[2] * Math.sin(e), p[1] * Math.sin(e) + p[2] * Math.cos(e)]; } // [sx, sy_up, depth]
+const AX = [Math.sin(EPS), Math.cos(EPS), 0];     // fixed spin axis (toward Polaris)
+const dayToTheta = d => (180 + 360 * (d - 172) / 365.25) * D2R;     // Jun 21 = 180°, Dec 22 ≈ 0°
+const orbitPos = th => [Math.cos(th), 0, -Math.sin(th)];
+const subsolarLat = th => Math.asin(-Math.cos(th) * Math.sin(EPS));   // radians
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], MD = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function dateStr(d) { d = (((d - 1) % 365) + 365) % 365; let m = 0; while (d >= MD[m]) { d -= MD[m]; m++; } return MONTHS[m] + ' ' + String(Math.floor(d) + 1).padStart(2, '0'); }
+function dayLen(lat, dec) { const x = clamp(-Math.tan(lat) * Math.tan(dec), -1, 1); return 24 / Math.PI * Math.acos(x); }
+function seasonN(d) { d = ((d % 365) + 365) % 365; if (d >= 79 && d < 172) return ['春', 'SPRING']; if (d >= 172 && d < 266) return ['夏', 'SUMMER']; if (d >= 266 && d < 356) return ['秋', 'AUTUMN']; return ['冬', 'WINTER']; }
+
+// local (lat,lon) → world vector, given spin ψ (about local y) then tilt to AX
+function earthVec(latD, lonD, psi) {
+  const la = latD * D2R, lo = lonD * D2R;
+  let x = Math.cos(la) * Math.sin(lo), y = Math.sin(la), z = Math.cos(la) * Math.cos(lo);
+  let x1 = x * Math.cos(psi) + z * Math.sin(psi), z1 = -x * Math.sin(psi) + z * Math.cos(psi);
+  return [x1 * Math.cos(EPS) + y * Math.sin(EPS), -x1 * Math.sin(EPS) + y * Math.cos(EPS), z1];
+}
+// Draw a wireframe globe. sun = unit vector from Earth toward Sun (world) or null. All colours via buckets.
+function globe(cx, cy, R, o) {
+  const psi = o.psi, sun = o.sun, e = o.e == null ? CAM_E : o.e, vis = o.vis == null ? 1 : o.vis;
+  const cv = [0, Math.sin(e), Math.cos(e)];
+  const buckets = { fl: [], fd: [], bl: [], bd: [] };
+  const sp = (v) => { const p = camProj(v, e); return [cx + p[0] * R, cy - p[1] * R, p[2]]; };
+  const push = (a, b, va, vb) => {
+    const front = (va[2] + vb[2]) > 0, lit = sun ? ((va[3] + vb[3]) > 0) : true;
+    buckets[(front ? 'f' : 'b') + (lit ? 'l' : 'd')].push([a, b]);
+  };
+  const line = (pts) => { // pts: array of world vectors
+    let prev = null; for (const v of pts) { const p = sp(v); const l = sun ? v[0] * sun[0] + v[1] * sun[1] + v[2] * sun[2] : 1; const q = [p[0], p[1], p[2], l]; if (prev) push(prev, q, prev, q); prev = q; }
+  };
+  for (let la = -75; la <= 75; la += 15) { const pts = []; for (let lo = 0; lo <= 360; lo += 6) pts.push(earthVec(la, lo, psi)); line(pts); }
+  for (let lo = 0; lo < 360; lo += 15) { const pts = []; for (let la = -90; la <= 90; la += 6) pts.push(earthVec(la, lo, psi)); line(pts); }
+  const eq = []; for (let lo = 0; lo <= 360; lo += 4) eq.push(earthVec(0, lo, psi));
+  const coastB = { fl: [], fd: [], bl: [], bd: [] };
+  const saveB = {}; // coast uses same push into separate buckets
+  const cb = { fl: [], fd: [], bl: [], bd: [] };
+  for (const ring of COAST) { let prev = null; for (const [lo, la] of ring) { const v = earthVec(la, lo, psi); const p = sp(v); const l = sun ? v[0] * sun[0] + v[1] * sun[1] + v[2] * sun[2] : 1; const q = [p[0], p[1], p[2], l]; if (prev) { const front = (prev[2] + q[2]) > 0, lit = sun ? ((prev[3] + q[3]) > 0) : true; cb[(front ? 'f' : 'b') + (lit ? 'l' : 'd')].push([prev, q]); } prev = q; } }
+  const drawB = (B, col, w, aL, aD, aBL, aBD) => {
+    for (const [k, a] of [['bd', aBD], ['bl', aBL], ['fd', aD], ['fl', aL]]) {
+      if (!B[k].length || a <= 0) continue; style(col, w, a * vis); g.beginPath(); for (const [p, q] of B[k]) { g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); } g.stroke();
+    }
+  };
+  // body: dark disc + lit rim
+  g.save(); g.globalAlpha = .55 * vis * GA; g.fillStyle = '#031a22'; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill(); g.restore();
+  drawB(buckets, CY, Math.max(1, R / 150), .55, .16, .10, .04);
+  drawB(cb, CY, Math.max(1.6, R / 90), 1, .42, .12, .05);
+  style(CY, Math.max(1.5, R / 110), .9 * vis); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.stroke();
+  // terminator (great circle ⟂ sun)
+  if (sun) {
+    let u = Math.abs(sun[1]) < .9 ? [0, 1, 0] : [1, 0, 0]; const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const n = (a) => { const m = Math.hypot(...a); return a.map(x => x / m); };
+    const b1 = n(cr(sun, u)), b2 = cr(sun, b1); const tf = [], tb = [];
+    for (let i = 0; i <= 90; i++) { const a = i / 90 * Math.PI * 2; const v = [b1[0] * Math.cos(a) + b2[0] * Math.sin(a), b1[1] * Math.cos(a) + b2[1] * Math.sin(a), b1[2] * Math.cos(a) + b2[2] * Math.sin(a)]; const p = sp(v); (p[2] > 0 ? tf : tb).push([p[0], p[1], i]); }
+    style(OR, Math.max(1.5, R / 70), .85 * vis, [R / 14, R / 18]); g.beginPath(); let pi = -9; for (const [x, y, i] of tf) { if (i - pi !== 1) g.moveTo(x, y); else g.lineTo(x, y); pi = i; } g.stroke(); g.setLineDash([]);
+    // sub-solar marker
+    const ssv = sun; const p = sp(ssv);
+    if (p[2] > 0) { style(OR, Math.max(1.5, R / 60), vis); g.beginPath(); g.arc(p[0], p[1], R / 12, 0, 7); g.stroke(); g.beginPath(); g.arc(p[0], p[1], R / 40, 0, 7); g.fillStyle = OR; g.globalAlpha = vis * GA; g.fill(); }
+  }
+  // spin axis
+  if (o.axis) {
+    const ap = camProj(AX, e), top = [cx + ap[0] * R * 1.5, cy - ap[1] * R * 1.5], bot = [cx - ap[0] * R * 1.25, cy + ap[1] * R * 1.25];
+    style(o.axisCol || OR, Math.max(2, R / 45), o.axis * vis, [R / 7, R / 16]); g.beginPath(); g.moveTo(bot[0], bot[1]); g.lineTo(top[0], top[1]); g.stroke(); g.setLineDash([]);
+    return { top, bot, ap };
+  }
+  return null;
+}// ---- orbit globals (camera moves between scenes) ----
+let OCX = 540, OCY = 900;
+// ---- UI bits ----
+function stat(x, y, w, h, label, val, t, t0, col, size = 54) {
+  const p = E.outC(ramp(t, t0, t0 + .4)); if (p <= 0) return; const a = clamp((p - .3) * 2);
+  style(col, 2, .9); seg(chamfer(x, y, w, h, 16), p);
+  T(label, x + w / 2, y + 38, 24, col, 'center', CJK, 'bold', a); T(val, x + w / 2, y + h - 26, size, TX, 'center', MONO, 'bold', a);
+}
+function headline(s, y, size, col, t, t0, a = 1) { const k = E.outQ(ramp(t, t0, t0 + .3)); T(s, 540, y + (1 - k) * -18, size, col, 'center', CJK, 'bold', k * a); }
+function xmark(x, y, r, p, col) { style(col, 8, 1); g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x - r + 2 * r * clamp(p * 2), y - r + 2 * r * clamp(p * 2)); if (p > .5) { g.moveTo(x + r, y - r); g.lineTo(x + r - 2 * r * clamp(p * 2 - 1), y - r + 2 * r * clamp(p * 2 - 1)); } g.stroke(); }
+function hexGrid(t, acc) {
+  g.save(); style(acc, 1, .09); g.beginPath(); const r = 46, hx = r * 1.5, hy = r * Math.sqrt(3) / 2;
+  for (let c = -1; c < W / hx + 1; c++) for (let rr = -1; rr < H / (2 * hy) + 1; rr++) { const x = c * hx, y = rr * 2 * hy + (c & 1 ? hy : 0); if (y < 240 || y > 1530) continue;
+    for (let k = 0; k < 6; k++) { const a0 = k * Math.PI / 3, a1 = (k + 1) * Math.PI / 3; g.moveTo(x + Math.cos(a0) * r * .95, y + Math.sin(a0) * r * .95); g.lineTo(x + Math.cos(a1) * r * .95, y + Math.sin(a1) * r * .95); } }
+  g.stroke(); g.restore();
+}
+function chrome(t, acc) {
+  bracket(540, 885, 480, 635, 50, acc, 3, .9);
+  style(acc, 2, .5); g.beginPath(); g.moveTo(60, 262); g.lineTo(1020, 262); g.stroke();
+  // progress bar (decorative, inside safe-area edge)
+  style(acc, 2, .35); g.beginPath(); g.moveTo(60, 1508); g.lineTo(1020, 1508); g.stroke();
+  style(acc, 5, .95); g.beginPath(); g.moveTo(60, 1508); g.lineTo(60 + 960 * clamp(t / DUR), 1508); g.stroke();
+  T('SEASON-SCAN', 60, 250, 20, acc, 'left', MONO, 'bold', .0);
+}
+// ---- orbit ----
+function orbitFrame(t, dayNow, opts) {
+  const cx = OCX, cy = OCY, RX = ORB_R;
+  const op = E.outC(ramp(t, opts.t0, opts.t0 + .7));
+  const pts = []; for (let i = 0; i <= 120; i++) { const th = i / 120 * Math.PI * 2; const dd = 1 - .0167 * Math.cos(th - 13.4 * D2R); const p = camProj(orbitPos(th).map(v => v * dd)); pts.push([cx + p[0] * RX, cy - p[1] * RX]); }
+  style(CY, 2.5, .9); seg(pts, op);
+  if (opts.perfect) { style(OR, 1.4, .8 * op, [10, 8]); g.beginPath(); g.ellipse(cx, cy, RX, RX * Math.sin(CAM_E), 0, 0, 7); g.stroke(); g.setLineDash([]); }
+  const sp = E.outBack(ramp(t, opts.t0 + .1, opts.t0 + .6)); if (sp > 0) {
+    const pulse = 1 + .05 * Math.sin(t * 6); const grd = g.createRadialGradient(cx, cy, 0, cx, cy, 80 * pulse); grd.addColorStop(0, 'rgba(255,200,90,.95)'); grd.addColorStop(.35, 'rgba(255,120,20,.55)'); grd.addColorStop(1, 'rgba(255,106,0,0)');
+    g.save(); g.globalAlpha = clamp(sp) * GA; g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, 80 * pulse * sp, 0, 7); g.fill(); g.restore();
+    style(OR, 2, clamp(sp)); g.beginPath(); g.arc(cx, cy, 24 * sp, 0, 7); g.stroke(); T('SUN 太陽', cx, cy + 62, 22, OR, 'center', MONO, 'bold', clamp(sp));
+  }
+  const th = dayToTheta(dayNow);
+  const dist = 1 - .0167 * Math.cos(2 * Math.PI * (dayNow - 3) / 365.25);
+  const ep = camProj(orbitPos(th).map(v => v * dist));
+  return { cx, cy, RX, th, dist, ex: cx + ep[0] * RX, ey: cy - ep[1] * RX };
+}
+function earthAt(th, dayNow, t, R, o = {}) {
+  const dist = 1 - .0167 * Math.cos(2 * Math.PI * (dayNow - 3) / 365.25);
+  const p = camProj(orbitPos(th).map(v => v * dist)); const x = OCX + p[0] * ORB_R, y = OCY - p[1] * ORB_R;
+  const P = orbitPos(th); const sun = [-P[0], -P[1], -P[2]];
+  return Object.assign({ x, y }, { res: globe(x, y, R, Object.assign({ psi: t * 2.2, sun, axis: o.axis || 0 }, o)) });
+}
+
+// ===== HOOK (0 – 2.2 s, also the loop frame) =====
+function sceneHook(t) {
+  const gx = 540, gy = 1010, R = 250;
+  style(CY, 2, .9, [24, 10, 4, 10]); arc(gx, gy, R + 118, t * .15 - Math.PI / 2, t * .15 + Math.PI * 1.5, 1);
+  style(CY, 3, .9, [60, 22]); arc(gx, gy, R + 70, t * .6, t * .6 + 6.28, 1); g.setLineDash([]);
+  style(CY, 2, .9); ticks(gx, gy, R + 96, R + 112, 120, t * .2, 1, 5);
+  globe(gx, gy, R, { psi: t * .5 + 1.2, sun: [.8, .25, .55], e: 14 * D2R, vis: 1, axis: .9, axisCol: OR });
+  const pg = ramp(t, 0, 1.1); if (pg < 1) { style(CY, 3, 1 - pg); g.beginPath(); g.arc(gx, gy, 20 + pg * 640, 0, 7); g.stroke(); }
+  const j = (t > .08 && t < .2) ? (hash(FR(t)) - .5) * 26 : 0;
+  T('1 月，地球離太陽最近', 540 + j, 360, 76, TX, 'center', CJK, 'bold');
+  T('卻是冬天？', 540 - j, 500, 128, OR, 'center', CJK, 'bold');
+  T(typed('JAN · PERIHELION · 147.1 M km', t, .2, 40), 540, 1385, 26, CY, 'center', MONO, 'bold', clamp((t - .15) * 8));
+}
+// ===== Hypothesis A: distance =====
+function sceneA(t) {
+  const k = E.inOut(ramp(t, Q.aMove, Q.aEnd)); const day = lerp(3, 185, k);
+  const f = orbitFrame(t, day, { t0: Q.glitchA, perfect: true });
+  const R = 46;
+  const mark = (d, lab, sub, ta, dy = -92) => { const a = clamp((t - ta) * 6); if (a <= 0) return; const tt = dayToTheta(d), dd = 1 - .0167 * Math.cos(2 * Math.PI * (d - 3) / 365.25); const p = camProj(orbitPos(tt).map(v => v * dd)); const x = f.cx + p[0] * f.RX, y = f.cy - p[1] * f.RX;
+    style(CY, 2, a); g.beginPath(); g.arc(x, y, 14, 0, 7); g.stroke();
+    T(lab, x, y + dy, 26, CY, 'center', CJK, 'bold', a); T(sub, x, y + dy + 26, 18, TX, 'center', MONO, '', a); };
+  mark(3, "近日點", "JAN 03", Q.aMove - .3, 70); mark(185, "遠日點", "JUL 04", Q.aEnd - .3);
+  const E1 = earthAt(f.th, day, t, R, { axis: 0 });
+  style(OR, 1.6, .9, [8, 6]); g.beginPath(); g.moveTo(f.cx, f.cy); g.lineTo(E1.x, E1.y); g.stroke(); g.setLineDash([]);
+  T(`${(149.6 * f.dist).toFixed(1)} M km`, lerp(f.cx, E1.x, .5) + 8, lerp(f.cy, E1.y, .5) + 36, 22, OR, 'center', MONO, 'bold');
+  const bp = E.outC(ramp(t, Q.glitchA + .5, Q.glitchA + 1)); const rej = t >= Q.reject;
+  bracket(E1.x, E1.y, 76 * lerp(1.7, 1, bp), 76 * lerp(1.7, 1, bp), 22, rej ? OR : CY, 3, bp);
+  if (rej) { xmark(E1.x, E1.y, 62, E.outQ(ramp(t, Q.reject, Q.reject + .25)), OR);
+    const p = E.outBack(ramp(t, Q.reject, Q.reject + .3)); g.save(); g.translate(540, 1170); g.scale(p, p); g.globalAlpha = .85 * GA; g.fillStyle = BG; g.fillRect(-250, -52, 500, 104); style(OR, 4, 1); g.strokeRect(-250, -52, 500, 104); T('假設 A 否決', 0, -4, 34, OR, 'center', CJK, 'bold'); T('REJECTED', 0, 36, 26, OR, 'center', MONO, 'bold'); g.restore(); }
+  return { day };
+}
+function textA(t) {
+  const rej = t >= Q.reject, col = rej ? OR : CY;
+  headline(rej ? '距離不是原因' : '假說 A：離太陽近＝夏天？', 360, rej ? 82 : 56, col, t, rej ? Q.reject : Q.glitchA + .1);
+  stat(60, 1290, 300, 140, '近日點 JAN', '147.1', t, Q.aMove + .2, col, 54);
+  stat(390, 1290, 300, 140, '遠日點 JUL', '152.1', t, Q.aEnd - .2, col, 54);
+  stat(720, 1290, 300, 140, '距離差', roll(3.4, t, Q.aEnd + .4, 1) + '%', t, Q.aEnd, col, 54);
+}
+// ===== Hypothesis B: axial tilt =====
+function sceneB(t) {
+  const ob = ramp(t, Q.orbitStart, Q.orbitEnd);
+  const day = t < Q.orbitStart ? 172 : (t >= Q.orbitEnd ? 172 + 365.25 : 172 + 365.25 * E.inOut(ob));
+  const f = orbitFrame(t, day, { t0: Q.glitchB - .2, perfect: false });
+  const th = f.th;
+  const stations = [[172, '夏至', 'JUN 21'], [266, '秋分', 'SEP 23'], [356, '冬至', 'DEC 22'], [79, '春分', 'MAR 20']];
+  const reveal = ramp(t, Q.signal + .4, Q.signal + 1.1);
+  const live = { x: 0, y: 0 };
+  const draws = stations.map(([d, nm, ds]) => { const tt = dayToTheta(d); return { d, nm, ds, tt, depth: camProj(orbitPos(tt))[2] }; }).sort((a, b) => a.depth - b.depth);
+  const dnow = ((day - 172) % 365.25 + 365.25) % 365.25;
+  const passed = (d) => { const dd = ((d - 172) % 365.25 + 365.25) % 365.25; return t >= Q.orbitEnd || (t >= Q.orbitStart && dnow >= dd - 0.01 && day > 172.01) || (d === 172 && t >= Q.orbitStart); };
+  const R = 60;
+  const drawGhost = (s) => {
+    if (reveal <= 0) return; const P = orbitPos(s.tt); const sun = [-P[0], -P[1], -P[2]]; const p = camProj(P); const x = f.cx + p[0] * f.RX, y = f.cy - p[1] * f.RX;
+    const near = Math.hypot(x - live.x, y - live.y) < 80 && t >= Q.orbitStart && t < Q.orbitEnd;
+    if (!near) globe(x, y, R * .72, { psi: 1.2 + s.d * .05, sun, axis: .85, vis: .7 * reveal, axisCol: OR });
+    const a = reveal * (passed(s.d) ? 1 : .55); const above = p[2] < 0; const ty = above ? y - R * .72 - 40 : y + R * .72 + 46;
+    T(s.nm, x, ty, 26, TX, 'center', CJK, 'bold', a); T(s.ds, x, ty + (above ? -28 : 26), 17, CY, 'center', MONO, '', a);
+  };
+  const ep = camProj(orbitPos(th).map(v => v * (1 - .0167 * Math.cos(2 * Math.PI * (day - 3) / 365.25))));
+  live.x = f.cx + ep[0] * f.RX; live.y = f.cy - ep[1] * f.RX;
+  draws.filter(s => s.depth < 0).forEach(drawGhost);
+  if (t >= Q.glitchB - .2) {
+    const vis = E.outC(ramp(t, Q.glitchB - .2, Q.glitchB + .3)); const ax = ramp(t, Q.signal, Q.signal + .35);
+    const P = orbitPos(th); const sun = [-P[0], -P[1], -P[2]];
+    const r = globe(live.x, live.y, R * 1.15, { psi: t * 2.4, sun, axis: ax, vis, axisCol: OR });
+    if (ax > 0 && r) T('23.4°', clamp(r.top[0] + 24, 80, 980), r.top[1] - 6, 26, OR, 'left', MONO, 'bold', ax);
+    if (t >= Q.acquire) {
+      const tb = t < Q.lock ? E.outC(ramp(t, Q.acquire, Q.lock)) : 1;
+      const sc = t < Q.lock ? lerp(3.0, 1.4, tb) : lerp(1.4, 1.0, E.outQ(ramp(t, Q.lock, Q.lock + .18)));
+      const col = t >= Q.lock ? OR : CY; const hw = 76 * sc * 1.1;
+      bracket(live.x, live.y, hw, hw, 26, col, 3.5, t < Q.lock ? .45 + .55 * tb : 1);
+      if (t < Q.lock) { const n = Math.floor(12 * tb); style(CY, 4, .9); for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i / 12 * Math.PI * 2; g.beginPath(); g.arc(live.x, live.y, hw + 22, a + .05, a + .22); g.stroke(); } }
+    }
+  }
+  draws.filter(s => s.depth >= 0).forEach(drawGhost);
+  return { day, th };
+}
+function textB(t, sc) {
+  const lock = t >= Q.lock, col = lock ? OR : CY;
+  if (!lock) headline('假說 B：地軸傾斜？', 360, 62, CY, t, Q.glitchB + .05);
+  const day = sc.day, dec = subsolarLat(sc.th), lat = dec / D2R, se = seasonN(day);
+  const dn = t >= Q.orbitStart ? dateStr(((day - 172) % 365.25) + 172) : 'JUN 21';
+  stat(60, 1290, 300, 140, '日期', dn, t, Q.signal + .3, col, 50);
+  stat(390, 1290, 300, 140, '北半球', se[0] + ' ' + se[1], t, Q.signal + .45, col, 40);
+  stat(720, 1290, 300, 140, '直射點緯度', (lat >= 0 ? 'N ' : 'S ') + Math.abs(lat).toFixed(1) + '°', t, Q.signal + .6, col, 46);
+}
+function lockBanner(t) {
+  if (t < Q.lock) return; const a = E.outQ(ramp(t, Q.lock, Q.lock + .35));
+  if (t < Q.lock + .12) { g.save(); g.globalAlpha = .5 * (1 - (t - Q.lock) / .12); g.fillStyle = OR; g.fillRect(0, 0, W, H); g.restore(); }
+  g.save(); g.translate(0, (1 - a) * 30);
+  style(OR, 3, a); g.strokeRect(110, 290, 860, 150); g.globalAlpha = .13 * a; g.fillStyle = OR; g.fillRect(110, 290, 860, 150);
+  T('TARGET LOCKED', 540, 334, 26, OR, 'center', MONO, 'bold', a); T('地軸傾斜 23.4°', 540, 416, 76, TX, 'center', CJK, 'bold', a); g.restore();
+}
+// ===== Payoff =====
+function scenePayoff(t) {
+  const summer = 90 - 25 + 23.44, winter = 90 - 25 - 23.44;
+  const drawCase = (cx0, label, el, t0) => {
+    const a = E.outC(ramp(t, t0, t0 + .6)); if (a <= 0) return; const gy = 1010;
+    T(label, cx0, 530, 30, OR, 'center', CJK, 'bold', a);
+    T(`正午仰角 ${(t >= t0 + .9 ? el : el * (.55 + .45 * hash(FR(t) / 3 | 0))).toFixed(1)}°`, cx0, 574, 28, TX, 'center', CJK, 'bold', a);
+    style(CY, 3, a); seg([[cx0 - 220, gy], [cx0 + 220, gy]], a);
+    const bw = 90, e = el * D2R, dx = Math.cos(e), dy = Math.sin(e), spread = bw / Math.sin(e), gx0 = cx0 - spread / 2, gx1 = cx0 + spread / 2, L0 = 380;
+    g.save(); g.globalAlpha = .22 * a * GA; g.fillStyle = CY; g.beginPath(); g.moveTo(gx0 - dx * L0, gy - dy * L0); g.lineTo(gx1 - dx * L0, gy - dy * L0); g.lineTo(gx1, gy); g.lineTo(gx0, gy); g.closePath(); g.fill(); g.restore();
+    style(CY, 2, a * .9); for (let i = 0; i <= 4; i++) { const gx = lerp(gx0, gx1, i / 4); g.beginPath(); g.moveTo(gx - dx * L0, gy - dy * L0); g.lineTo(gx, gy); g.stroke(); }
+    style(OR, 9, a); g.beginPath(); g.moveTo(gx0, gy + 16); g.lineTo(gx1, gy + 16); g.stroke();
+    T(`受熱面積 ×${(1 / Math.sin(e)).toFixed(2)}`, cx0, gy + 66, 26, OR, 'center', CJK, 'bold', a * ramp(t, t0 + .6, t0 + 1));
+    T(`單位面積能量 ${(Math.sin(e) * 100).toFixed(0)}%`, cx0, gy + 108, 28, TX, 'center', CJK, 'bold', a * ramp(t, t0 + 1, t0 + 1.4));
+  };
+  drawCase(300, '夏至 · 近乎直射', summer, Q.payoff); drawCase(780, '冬至 · 斜射', winter, Q.payoff + .5);
+  // daylight bars
+  const bars = [['夏至', dayLen(PHI, EPS), Q.daylight], ['冬至', dayLen(PHI, -EPS), Q.daylight + .4]];
+  T('台北日照時長（理論值）', 60, 1248, 24, CY, 'left', CJK, 'bold', ramp(t, Q.daylight - .2, Q.daylight + .1));
+  bars.forEach(([nm, h, t0], i) => { const a = E.outC(ramp(t, t0, t0 + .7)); const y = 1275 + i * 82, bw = 640 * (h / 14) * a; style(CY, 2, .9); g.strokeRect(190, y, 640 * (h / 14) * a, 56); g.save(); g.globalAlpha = .22 * GA; g.fillStyle = i ? CY : OR; g.fillRect(190, y, bw, 56); g.restore();
+    T(nm, 60, y + 40, 30, TX, 'left', CJK, 'bold', ramp(t, t0, t0 + .3)); T(roll(h, t, t0 + .6, 1) + ' h', 190 + bw + 14, y + 42, 34, i ? CY : OR, 'left', MONO, 'bold', ramp(t, t0 + .3, t0 + .6)); });
+}
+function textPayoff(t) {
+  const south = t >= Q.south;
+  headline(south ? '南半球：剛好相反' : '傾斜，改變陽光角度', 360, 70, south ? OR : TX, t, south ? Q.south : Q.payoff - .3);
+}
+// ===== End card =====
+function sceneEnd(t) {
+  const k = ramp(t, Q.end, Q.end + .6); if (k <= 0) return;
+  const gx = 540, gy = 900, R = 220;
+  style(OR, 2, .9 * k, [30, 10]); arc(gx, gy, R + 70, t * .3, t * .3 + 6.28, 1); style(CY, 1.5, .7 * k); arc(gx, gy, R + 108, -t * .2, -t * .2 + 6.28, 1);
+  style(OR, 2, .9 * k); ticks(gx, gy, R + 132, R + 150, 120, t * .1, 1, 5);
+  globe(gx, gy, R * lerp(.8, 1, E.outC(k)), { psi: t * .8, sun: [1, 0, 0], e: 12 * D2R, axis: .95, vis: k, axisCol: OR });
+  T('四季的真正原因', 540, 380, 64, TX, 'center', CJK, 'bold', k);
+  T('傾斜 23.4°', 540, 1290, 100, OR, 'center', CJK, 'bold', k);
+  T('日照角度 + 日照時長 ＝ 四季', 540, 1385, 36, TX, 'center', CJK, 'bold', ramp(t, Q.end + .3, Q.end + .7));
+}
+// ===== captions (one line, inside safe area) =====
+const CAPS = [
+  [2.30, 5.4, '近日點 1 月，遠日點 7 月，只差 3%'], [5.5, 6.35, '距離不是原因。'],
+  [6.95, 9.8, '關鍵是地軸傾斜 23.4°'], [9.8, 12.6, '公轉一年，軸向始終指向北極星'], [12.6, 14.5, '6 月偏向太陽，12 月偏離太陽'],
+  [14.7, 15.55, '鎖定：地軸傾斜！'], [15.7, 18.5, '夏天直射，冬天斜射、能量被攤薄'], [18.7, 20.3, '夏天白晝較長，冬天較短'],
+  [20.4, 21.5, '南半球剛好相反'], [21.8, 24.1, '傾斜 23.4°，才是四季的原因']
+];
+function caption(t) {
+  for (const [a, b, s] of CAPS) if (t >= a && t < b) {
+    const col = t >= Q.lock ? OR : TX; const k = E.outQ(ramp(t, a, a + .15)); const fade = clamp((b - t) * 8);
+    g.save(); g.font = `bold 40px ${CJK}`; const w = g.measureText(s).width; g.restore();
+    g.save(); g.globalAlpha = .55 * fade * k * GA; g.fillStyle = BG; g.fillRect(540 - w / 2 - 22, 1446, w + 44, 62); g.restore();
+    style(col, 3, .8 * fade * k); g.beginPath(); g.moveTo(540 - w / 2 - 22, 1446); g.lineTo(540 - w / 2 - 22, 1508); g.stroke(); g.beginPath(); g.moveTo(540 + w / 2 + 22, 1446); g.lineTo(540 + w / 2 + 22, 1508); g.stroke();
+    T(s, 540, 1492 + (1 - k) * 10, 40, col, 'center', CJK, 'bold', fade * k); return;
+  }
+}
+// ===== master frame =====
+function compose(t) {
+  { const kk = E.inOut(ramp(t, Q.glitchB, Q.orbitStart - .3)); CAM_E = lerp(66, 38, kk) * D2R; ORB_R = lerp(350, 400, kk); OCY = lerp(900, 830, kk); }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setLineDash([]); g.globalAlpha = 1; GA = 1;
+  const accNow = t >= Q.lock ? OR : CY;
+  hexGrid(t, accNow); chrome(t, accNow);
+  const loopK = ramp(t, Q.loop, DUR);
+  if (t < Q.glitchA) sceneHook(t);
+  else if (t < Q.glitchB) { const sc = sceneA(t); textA(t, sc); }
+  else if (t < Q.payoff - .4) { const sc = sceneB(t); textB(t, sc); lockBanner(t); }
+  else if (t < Q.end) { GA = .13; const sc = sceneB(t); GA = 1; scenePayoff(t); textPayoff(t); }
+  else { GA = 1 - loopK; sceneEnd(t); GA = 1; }
+  if (loopK > 0) { GA = loopK; sceneHook(0); GA = 1; }   // dissolve back into frame 0 → seamless loop
+  caption(t);
+  const G = [[Q.glitchA - .05, Q.glitchA + .12], [Q.reject, Q.reject + .1], [Q.glitchB - .05, Q.glitchB + .1], [Q.signal, Q.signal + .1], [Q.lock, Q.lock + .12], [Q.payoff - .45, Q.payoff - .35], [Q.end - .1, Q.end + .05], [.08, .2]];
+  let gl = 0; for (const [a, b] of G) if (t >= a && t < b) gl = 1; return gl;
+}
+function post(t, gl) {
+  const ab = 1.2 + gl * 9 + .6 * Math.sin(t * 3);
+  ox.globalCompositeOperation = 'source-over'; ox.fillStyle = BG; ox.fillRect(0, 0, W, H);
+  const gr = ox.createRadialGradient(W / 2, H / 2, 100, W / 2, H / 2, 1300); gr.addColorStop(0, '#05212b'); gr.addColorStop(.6, '#031319'); gr.addColorStop(1, '#010608'); ox.fillStyle = gr; ox.fillRect(0, 0, W, H);
+  ox.globalCompositeOperation = 'lighter'; ox.filter = 'blur(16px)'; ox.globalAlpha = .9; ox.drawImage(L, 0, 0); ox.filter = 'blur(5px)'; ox.globalAlpha = .7; ox.drawImage(L, 0, 0); ox.filter = 'none'; ox.globalAlpha = 1;
+  const ch = (col, dx) => { cx2.globalCompositeOperation = 'copy'; cx2.drawImage(L, 0, 0); cx2.globalCompositeOperation = 'multiply'; cx2.fillStyle = col; cx2.fillRect(0, 0, W, H); cx2.globalCompositeOperation = 'destination-in'; cx2.drawImage(L, 0, 0); ox.drawImage(CH, dx, 0); };
+  ch('#ff0000', ab); ch('#00ff00', 0); ch('#0000ff', -ab);
+  if (gl) for (let i = 0; i < 6; i++) { const y = hash(FR(t) * 7 + i) * H, h = 8 + hash(i + FR(t)) * 50, dx = (hash(FR(t) * 3 + i) - .5) * 80; ox.drawImage(out, 0, y, W, h, dx, y, W, h); }
+  ox.globalCompositeOperation = 'source-over';
+  ox.fillStyle = 'rgba(0,0,0,.16)'; for (let y = 0; y < H; y += 3) ox.fillRect(0, y, W, 1);
+  const sb = ((t * 140) % (H + 300)) - 150; const sg = ox.createLinearGradient(0, sb - 80, 0, sb + 80); sg.addColorStop(0, 'rgba(0,229,255,0)'); sg.addColorStop(.5, 'rgba(0,229,255,.05)'); sg.addColorStop(1, 'rgba(0,229,255,0)'); ox.fillStyle = sg; ox.fillRect(0, sb - 80, W, 160);
+  const vg = ox.createRadialGradient(W / 2, H / 2, 600, W / 2, H / 2, 1250); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); ox.fillStyle = vg; ox.fillRect(0, 0, W, H);
+  if (hash(FR(t) * 1.3) > .96) { ox.fillStyle = 'rgba(0,229,255,.06)'; ox.fillRect(0, 0, W, H); }
+}
+window.renderAt = async (t) => { const gl = compose(t); post(t, gl); };
+(async () => {
+  try { COAST = await (await fetch('data/coast.json')).json(); } catch (e) { console.error(e); }
+  await document.fonts.load('bold 40px "WenQuanYi Zen Hei"', '地球四季傾斜夏冬至分近日點遠日點南半球剛好相反'); await document.fonts.load('bold 20px "JetBrains Mono"', '0123');
+  window.__ready = true;
+})();
+</script></body></html>

@@ -38,6 +38,9 @@ description: 用程式碼製作 10 秒 MG 動態設計短片（SVG/Canvas/WebGL/
 | 20-pixel | 像素 8-bit | PIXEL QUEST | 30 |
 | 22-hud | 賽博朋克 HUD／FUI | KESTREL-9 | 30 |
 
+## 直式短影音範例
+`demos/ep3-seasons-vertical/`：25 s、1080×1920、第 0 幀鉤子、燒入字幕、結尾溶接回開頭可循環。做新集數時複製此資料夾改場景，節拍見 `projects/shorts-series-1/PLAN.md`。
+
 ## 原則
 - 不可刪 Signature features 段，它是風格被一眼認出的依據。
 - 先看關鍵靜幀再做動態；視覺重音要對齊音訊起音。
