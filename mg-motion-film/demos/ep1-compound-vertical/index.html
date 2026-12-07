@@ -122,8 +122,8 @@ const SCN = [{ t0: 0, d: drawHook, dark: 1 }, { t0: Q.wipe1, d: drawChart, ox: 5
   { t0: Q.more - .3, d: drawMore, ox: 540, oy: 900 }, { t0: Q.end - .3, d: drawEnd, dark: 1, ox: 540, oy: 1050 }];
 function caption(t, sc) {
   for (const [a, b, s] of CAPS) if (t >= a && t < b) {
-    const k = E.outQ(ramp(t, a, a + .15)), f = clamp((b - t) * 8) * k; c.font = `bold 40px ${CJK}`; const w = c.measureText(s).width + 56; const dark = sc.dark;
-    c.save(); c.globalAlpha = f; c.translate(540, 1470 + (1 - k) * 12); rr(-w / 2, -40, w, 80, 40, dark ? CR : IK); txt(s, 0, 14, 40, dark ? IK : CR); c.restore(); return; }
+    const k = E.outQ(ramp(t, a, a + .15)), f = clamp((b - t) * 8) * k, FS = 54; c.font = `bold ${FS}px ${CJK}`; const w = Math.min(960, c.measureText(s).width + 64); const dark = sc.dark;
+    c.save(); c.globalAlpha = f; c.translate(540, 1450 + (1 - k) * 12); rr(-w / 2, -52, w, 104, 52, dark ? CR : IK); txt(s, 0, 19, FS, dark ? IK : CR); c.restore(); return; }
 }
 function compose(t) {
   c = g; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
